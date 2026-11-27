@@ -1,15 +1,7 @@
-#!/bin/bash
-set -euxo pipefail
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/karpenter-env.sh"
 
-echo "Scaling down the inflate deployment..."
-
-# Scale down the deployment
-kubectl scale deployment inflate --replicas=0 -n default
-
-echo ""
-echo "Deployment scaled to 0 replicas."
-echo "Watch nodes with: kubectl get nodes -w"
-echo "Karpenter should remove empty nodes in about 30 seconds (consolidateAfter: 30s)"
-echo ""
-echo "Monitor Karpenter logs with:"
-echo "kubectl logs -f -n karpenter -l app.kubernetes.io/name=karpenter"
+kubectl scale deployment/inflate --replicas=0 -n default
+echo "Empty nodes become eligible for consolidation after 30 seconds. Termination can take longer."
+kubectl get nodeclaims -l karpenter.sh/nodepool=karpenter-general-purpose

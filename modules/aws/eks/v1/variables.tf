@@ -24,15 +24,15 @@ variable "private_subnets" {
 }
 
 variable "default_ami_type" {
-  description = "The type of AMI to use for the node group. Valid values: AL2_x86_64, AL2_x86_64_GPU"
+  description = "EKS managed node group AMI type"
   type        = string
-  default     = "AL2_x86_64"
+  default     = "AL2023_x86_64_STANDARD"
 }
 
 variable "default_capacity_type" {
   description = "The capacity type for the node group. Valid values: ON_DEMAND, SPOT"
   type        = string
-  default     = "SPOT"
+  default     = "ON_DEMAND"
 }
 
 variable "managed_node_groups" {
@@ -43,6 +43,7 @@ variable "managed_node_groups" {
     min_size : number
     max_size : number
     instance_types : list(string)
+    labels : optional(map(string), {})
   }))
   default = {}
 }
@@ -65,18 +66,8 @@ variable "eks_cluster_version" {
   default     = null
 }
 
-variable "additional_role_mappings" {
-  description = "Additional IAM role mappings for aws-auth ConfigMap"
-  type = list(object({
-    rolearn  = string
-    username = string
-    groups   = list(string)
-  }))
-  default = []
-}
-
-variable "additional_launch_template_tags" {
-  description = "Additional tags to add to the launch template"
+variable "node_security_group_tags" {
+  description = "Additional tags on the worker node security group"
   type        = map(string)
   default     = {}
 }

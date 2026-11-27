@@ -28,11 +28,6 @@ output "cluster_certificate_authority_data" {
   value       = base64decode(aws_eks_cluster.main.certificate_authority[0].data)
 }
 
-output "cluster_auth_token" {
-  description = "The token required to authenticate with the cluster"
-  value       = data.aws_eks_cluster_auth.main.token
-}
-
 output "oidc_provider_arn" {
   description = "The OIDC ARN of the Cluster"
   value       = aws_iam_openid_connect_provider.eks.arn
@@ -48,12 +43,7 @@ output "oidc_provider_url" {
   value       = aws_iam_openid_connect_provider.eks.url
 }
 
-output "node_instance_role_arn" {
-  description = "The ARN of the node instance role"
-  value       = aws_iam_role.node_role.arn
-}
-
-output "node_instance_profile_name" {
-  description = "The name of the IAM instance profile for nodes"
-  value       = aws_iam_instance_profile.eks_node.name
+output "cluster_arn" {
+  description = "The ARN of the EKS cluster"
+  value       = aws_eks_cluster.main.arn
 }

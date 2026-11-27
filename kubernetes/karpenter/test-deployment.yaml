@@ -13,6 +13,13 @@ spec:
       labels:
         app: inflate
     spec:
+      nodeSelector:
+        workload-tier: applications
+      tolerations:
+        - key: workload-tier
+          operator: Equal
+          value: applications
+          effect: NoSchedule
       terminationGracePeriodSeconds: 0
       containers:
         - name: inflate

@@ -1,43 +1,27 @@
-#!/bin/bash
-set -euxo pipefail
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/karpenter-env.sh"
 
-echo "Cleaning up Karpenter resources..."
+# Run on the dedicated lab cluster, not on clusters with other Karpenter workloads.
+# Keep the controller running until it has finalized the lab's NodeClaims.
+kubectl delete deployment/inflate -n default --ignore-not-found --timeout=5m
 
-# Scale down the test deployment
-kubectl scale deployment inflate --replicas=0 -n default || true
+nodepools_crd=$(kubectl get crd nodepools.karpenter.sh --ignore-not-found -o name)
+if [[ -n "$nodepools_crd" ]]; then
+  kubectl delete nodepool/karpenter-general-purpose --ignore-not-found --timeout=10m
+fi
 
-# Wait for Karpenter to deprovision nodes
-echo "Waiting 90 seconds for Karpenter to deprovision nodes..."
-sleep 90
+nodeclaims_crd=$(kubectl get crd nodeclaims.karpenter.sh --ignore-not-found -o name)
+if [[ -n "$nodeclaims_crd" ]]; then
+  kubectl delete nodeclaims -l karpenter.sh/nodepool=karpenter-general-purpose \
+    --ignore-not-found --wait --timeout=10m
+fi
 
-# Delete the test deployment
-kubectl delete deployment inflate -n default || true
+nodeclasses_crd=$(kubectl get crd ec2nodeclasses.karpenter.k8s.aws --ignore-not-found -o name)
+if [[ -n "$nodeclasses_crd" ]]; then
+  kubectl delete ec2nodeclass/karpenter-default --ignore-not-found --timeout=10m
+fi
 
-# Delete NodePools (v1 API)
-kubectl delete nodepool --all || true
-
-# Delete EC2NodeClasses (v1 API)
-kubectl delete ec2nodeclass --all || true
-
-# Uninstall Karpenter Helm release
-helm uninstall karpenter -n karpenter || true
-
-# Delete the karpenter namespace
-kubectl delete namespace karpenter || true
-
-echo "Karpenter resources cleaned up!"
-echo ""
-echo "Checking for any remaining Karpenter-provisioned EC2 instances..."
-aws ec2 describe-instances \
-  --filters "Name=tag:karpenter.sh/managed-by,Values=$(terraform output -raw cluster_name)" \
-            "Name=instance-state-name,Values=running,stopping,stopped" \
-  --region $(terraform output -raw aws_region) \
-  --query 'Reservations[*].Instances[*].[InstanceId,State.Name]' \
-  --output table || true
-
-echo ""
-echo "If any instances are shown above, terminate them with:"
-echo "aws ec2 terminate-instances --instance-ids <instance-id> --region $(terraform output -raw aws_region)"
-echo ""
-echo "To destroy all infrastructure, run:"
-echo "terraform destroy -auto-approve"
+# Leave the CRD chart in place until the cluster is destroyed.
+helm uninstall karpenter -n karpenter --ignore-not-found --wait --timeout 5m
+echo "Lab workloads and controller removed. Review and run terraform destroy to remove the AWS infrastructure."

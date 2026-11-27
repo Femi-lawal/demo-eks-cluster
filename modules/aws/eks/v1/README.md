@@ -1,63 +1,17 @@
-# Amazon EKS Terraform Module
+# Amazon EKS Terraform module
 
-This module creates an Amazon EKS (Elastic Kubernetes Service) cluster with managed node groups on AWS.
+The module creates an EKS cluster, a security group for worker nodes, optional managed node groups and EKS add-ons, and an OIDC provider for IRSA. It uses the EKS access API and grants the cluster administrator role access through an EKS access policy. It does not manage `aws-auth`.
 
-## Prerequisites
+See the [root example](../../../../eks.tf) for wiring the EKS and VPC modules together. The Karpenter node access entry and roles live in [the root Karpenter configuration](../../../../karpenter.tf).
 
-- Terraform v1.5.1
-- AWS provider version 5.40.0
-- Kubernetes provider version 2.26.0
+| Input | Purpose |
+| --- | --- |
+| `region`, `vpc_id`, `cluster_name` | Target AWS region, VPC, and cluster name. |
+| `public_subnets`, `private_subnets` | EKS control plane subnets. The managed node groups use the private subnets. |
+| `eks_cluster_version` | Kubernetes version to request from EKS. |
+| `managed_node_groups` | Names, instance types, scaling settings, and optional labels for managed groups. |
+| `default_ami_type`, `default_capacity_type` | Managed group defaults, AL2023 x86_64 and On-Demand. |
+| `node_security_group_tags` | Tags on the worker security group only. The Karpenter lab uses this for `karpenter.sh/discovery`. |
+| `cluster_addons`, `enabled_cluster_log_types` | EKS managed add-ons and control plane log types. |
 
-## Inputs
-
-| Name                    | Description                                                                                            | Type           | Default      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ | -------------- | ------------ |
-| `region`                | AWS region                                                                                             | `string`       |              |
-| `vpc_id`                | VPC ID                                                                                                 | `string`       |              |
-| `cluster_name`          | Name of the EKS cluster                                                                                | `string`       |              |
-| `public_subnets`        | Public Subnet IDs for the EKS cluster                                                                  | `list(string)` |              |
-| `private_subnets`       | Private Subnet IDs for the EKS cluster                                                                 | `list(string)` |              |
-| `default_ami_type`      | The type of AMI to use for the node group. Valid values: `AL2_x86_64`, `AL2_x86_64_GPU`                | `string`       | `AL2_x86_64` |
-| `default_capacity_type` | The capacity type for the node group. Valid values: `ON_DEMAND`, `SPOT`                                | `string`       | `SPOT`       |
-| `managed_node_groups`   | Configuration for managed node groups. Each group specifies name, instance types, and scaling settings | `map(object)`  | `{}`         |
-| `cluster_addons`        | List of strings specifying cluster addons                                                              |
-
-## Outputs
-
-| Name                        | Description                                          |
-| --------------------------- | ---------------------------------------------------- |
-| `cluster_id`                | The ID of the created EKS cluster                    |
-| `cluster_endpoint`          | The endpoint for your Kubernetes API server          |
-| `cluster_security_group_id` | TThe security group id of the cluster                |
-| `node_group_role_arn`       | The ARN of the IAM role used by the node group(s)    |
-| `cluster_admins_role`       | The ARN of the role for EKS cluster admins to assume |
-
-## Usage
-
-Example to create an EKS cluster with a managed node group:
-
-```hcl
-module "eks" {
-  source = "./modules/aws/eks/v2"
-
-  region       = "eu-west-1"
-  cluster_name = "my-eks-cluster"
-  subnets      = ["subnet-xxxxxx", "subnet-yyyyyy", "subnet-zzzzzz"]
-  vpc_id       = "vpc-xxxxxxx"
-
-  managed_node_groups = {
-    example_group = {
-      name           = "example-node-group"
-      desired_size   = 2
-      min_size       = 1
-      max_size       = 3
-      instance_types = ["t3.large"]
-    }
-  }
-
-  tags = {
-    Environment = "development"
-    Project     = "Kubernetes"
-  }
-}
-```
+The root lab consumes the cluster ARN and ID plus the OIDC provider ARN and URL. See [outputs.tf](outputs.tf) for the full module outputs.

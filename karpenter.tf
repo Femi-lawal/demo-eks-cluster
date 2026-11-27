@@ -1,22 +1,67 @@
-############################################################################################################
-### KARPENTER
-############################################################################################################
+locals {
+  karpenter_version   = "1.14.4"
+  karpenter_ami_alias = "al2023@v20261119"
+  oidc_issuer         = trimprefix(module.eks.oidc_provider_url, "https://")
 
-# IAM Role for Karpenter Controller
+  # Zonal Shift is not enabled in this lab, so its optional policy is not attached.
+  karpenter_policy_outputs = {
+    EKSIntegration    = "EKSIntegrationPolicyArn"
+    IAMIntegration    = "IAMIntegrationPolicyArn"
+    Interruption      = "InterruptionPolicyArn"
+    NodeLifecycle     = "NodeLifecyclePolicyArn"
+    ResourceDiscovery = "ResourceDiscoveryPolicyArn"
+  }
+}
+
+# Use the policy documents and interruption infrastructure shipped with this
+# Karpenter release. Append outputs so Terraform can reference the AWS resources
+# without duplicating their physical names.
+resource "aws_cloudformation_stack" "karpenter" {
+  name         = "${var.cluster_name}-karpenter"
+  capabilities = ["CAPABILITY_NAMED_IAM"]
+  parameters   = { ClusterName = module.eks.cluster_id }
+
+  template_body = <<-YAML
+    ${trimspace(file("${path.module}/vendor/karpenter/cloudformation-v${local.karpenter_version}.yaml"))}
+    Outputs:
+      NodeRoleName:
+        Value: !Ref KarpenterNodeRole
+      NodeRoleArn:
+        Value: !GetAtt KarpenterNodeRole.Arn
+      InterruptionQueueName:
+        Value: !GetAtt KarpenterInterruptionQueue.QueueName
+      EKSIntegrationPolicyArn:
+        Value: !Ref EKSIntegrationPolicy
+      IAMIntegrationPolicyArn:
+        Value: !Ref IAMIntegrationPolicy
+      InterruptionPolicyArn:
+        Value: !Ref InterruptionPolicy
+      NodeLifecyclePolicyArn:
+        Value: !Ref NodeLifecyclePolicy
+      ResourceDiscoveryPolicyArn:
+        Value: !Ref ResourceDiscoveryPolicy
+  YAML
+}
+
 data "aws_iam_policy_document" "karpenter_assume_role_policy" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
-    effect  = "Allow"
+
+    principals {
+      type        = "Federated"
+      identifiers = [module.eks.oidc_provider_arn]
+    }
 
     condition {
       test     = "StringEquals"
-      variable = "${replace(module.eks.oidc_provider_url, "https://", "")}:sub"
+      variable = "${local.oidc_issuer}:sub"
       values   = ["system:serviceaccount:karpenter:karpenter"]
     }
 
-    principals {
-      identifiers = [module.eks.oidc_provider_arn]
-      type        = "Federated"
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_issuer}:aud"
+      values   = ["sts.amazonaws.com"]
     }
   }
 }
@@ -26,203 +71,15 @@ resource "aws_iam_role" "karpenter_controller_role" {
   assume_role_policy = data.aws_iam_policy_document.karpenter_assume_role_policy.json
 }
 
-# Karpenter Controller Policy
-data "aws_iam_policy_document" "karpenter_controller_policy" {
-  statement {
-    sid    = "AllowScopedEC2InstanceAccessActions"
-    effect = "Allow"
-    actions = [
-      "ec2:RunInstances",
-      "ec2:CreateFleet"
-    ]
-    resources = [
-      "arn:aws:ec2:${var.region}::image/*",
-      "arn:aws:ec2:${var.region}::snapshot/*",
-      "arn:aws:ec2:${var.region}:*:security-group/*",
-      "arn:aws:ec2:${var.region}:*:subnet/*",
-      "arn:aws:ec2:${var.region}:*:launch-template/*"
-    ]
-  }
+resource "aws_iam_role_policy_attachment" "karpenter" {
+  for_each = local.karpenter_policy_outputs
 
-  statement {
-    sid    = "AllowScopedEC2InstanceActionsWithTags"
-    effect = "Allow"
-    actions = [
-      "ec2:RunInstances",
-      "ec2:CreateFleet",
-      "ec2:CreateLaunchTemplate"
-    ]
-    resources = [
-      "arn:aws:ec2:${var.region}:*:fleet/*",
-      "arn:aws:ec2:${var.region}:*:instance/*",
-      "arn:aws:ec2:${var.region}:*:volume/*",
-      "arn:aws:ec2:${var.region}:*:network-interface/*",
-      "arn:aws:ec2:${var.region}:*:launch-template/*",
-      "arn:aws:ec2:${var.region}:*:spot-instances-request/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedResourceCreationTagging"
-    effect = "Allow"
-    actions = [
-      "ec2:CreateTags"
-    ]
-    resources = [
-      "arn:aws:ec2:${var.region}:*:fleet/*",
-      "arn:aws:ec2:${var.region}:*:instance/*",
-      "arn:aws:ec2:${var.region}:*:volume/*",
-      "arn:aws:ec2:${var.region}:*:network-interface/*",
-      "arn:aws:ec2:${var.region}:*:launch-template/*",
-      "arn:aws:ec2:${var.region}:*:spot-instances-request/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedResourceTagging"
-    effect = "Allow"
-    actions = [
-      "ec2:CreateTags"
-    ]
-    resources = [
-      "arn:aws:ec2:${var.region}:*:instance/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedDeletion"
-    effect = "Allow"
-    actions = [
-      "ec2:TerminateInstances",
-      "ec2:DeleteLaunchTemplate"
-    ]
-    resources = [
-      "arn:aws:ec2:${var.region}:*:instance/*",
-      "arn:aws:ec2:${var.region}:*:launch-template/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowRegionalReadActions"
-    effect = "Allow"
-    actions = [
-      "ec2:DescribeAvailabilityZones",
-      "ec2:DescribeImages",
-      "ec2:DescribeInstances",
-      "ec2:DescribeInstanceTypeOfferings",
-      "ec2:DescribeInstanceTypes",
-      "ec2:DescribeLaunchTemplates",
-      "ec2:DescribeSecurityGroups",
-      "ec2:DescribeSpotPriceHistory",
-      "ec2:DescribeSubnets"
-    ]
-    resources = ["*"]
-  }
-
-  statement {
-    sid    = "AllowSSMReadActions"
-    effect = "Allow"
-    actions = [
-      "ssm:GetParameter"
-    ]
-    resources = [
-      "arn:aws:ssm:${var.region}::parameter/aws/service/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowPricingReadActions"
-    effect = "Allow"
-    actions = [
-      "pricing:GetProducts"
-    ]
-    resources = ["*"]
-  }
-
-  statement {
-    sid    = "AllowInterruptionQueueActions"
-    effect = "Allow"
-    actions = [
-      "sqs:DeleteMessage",
-      "sqs:GetQueueUrl",
-      "sqs:GetQueueAttributes",
-      "sqs:ReceiveMessage"
-    ]
-    resources = ["arn:aws:sqs:${var.region}:*:${var.cluster_name}"]
-  }
-
-  statement {
-    sid    = "AllowPassNodeIAMRole"
-    effect = "Allow"
-    actions = [
-      "iam:PassRole"
-    ]
-    resources = [
-      module.eks.node_instance_role_arn
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedInstanceProfileCreationActions"
-    effect = "Allow"
-    actions = [
-      "iam:CreateInstanceProfile"
-    ]
-    resources = [
-      "arn:aws:iam::*:instance-profile/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedInstanceProfileTagActions"
-    effect = "Allow"
-    actions = [
-      "iam:TagInstanceProfile"
-    ]
-    resources = [
-      "arn:aws:iam::*:instance-profile/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowScopedInstanceProfileActions"
-    effect = "Allow"
-    actions = [
-      "iam:AddRoleToInstanceProfile",
-      "iam:RemoveRoleFromInstanceProfile",
-      "iam:DeleteInstanceProfile"
-    ]
-    resources = [
-      "arn:aws:iam::*:instance-profile/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowInstanceProfileReadActions"
-    effect = "Allow"
-    actions = [
-      "iam:GetInstanceProfile",
-      "iam:ListInstanceProfiles"
-    ]
-    resources = [
-      "arn:aws:iam::*:instance-profile/*"
-    ]
-  }
-
-  statement {
-    sid    = "AllowAPIServerEndpointDiscovery"
-    effect = "Allow"
-    actions = [
-      "eks:DescribeCluster"
-    ]
-    resources = [
-      "arn:aws:eks:${var.region}:*:cluster/${var.cluster_name}"
-    ]
-  }
+  role       = aws_iam_role.karpenter_controller_role.name
+  policy_arn = aws_cloudformation_stack.karpenter.outputs[each.value]
 }
 
-resource "aws_iam_role_policy" "karpenter_controller_policy" {
-  name   = "${var.cluster_name}-karpenter-controller-policy"
-  role   = aws_iam_role.karpenter_controller_role.id
-  policy = data.aws_iam_policy_document.karpenter_controller_policy.json
+resource "aws_eks_access_entry" "karpenter_nodes" {
+  cluster_name  = module.eks.cluster_id
+  principal_arn = aws_cloudformation_stack.karpenter.outputs["NodeRoleArn"]
+  type          = "EC2_LINUX"
 }

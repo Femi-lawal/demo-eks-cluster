@@ -7,12 +7,12 @@ variable "region" {
 variable "cluster_name" {
   type        = string
   default     = "demo-cluster"
-  description = "Name of the EKS cluster"
-}
+  description = "EKS cluster name, also used for IAM and interruption resources"
 
-variable "aws_account_number" {
-  type        = number
-  description = "AWS account number used for deployment."
+  validation {
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{0,42}$", var.cluster_name))
+    error_message = "Use 1-43 ASCII letters, digits, or hyphens, starting with a letter."
+  }
 }
 
 variable "global_tags" {

@@ -4,11 +4,18 @@ metadata:
   name: karpenter-general-purpose
 spec:
   template:
+    metadata:
+      labels:
+        workload-tier: applications
     spec:
       nodeClassRef:
         group: karpenter.k8s.aws
         kind: EC2NodeClass
         name: karpenter-default
+      taints:
+        - key: workload-tier
+          value: applications
+          effect: NoSchedule
       requirements:
         - key: kubernetes.io/arch
           operator: In
@@ -18,17 +25,19 @@ spec:
           values: ["linux"]
         - key: karpenter.sh/capacity-type
           operator: In
-          values: ["spot", "on-demand"]
+          values: ["on-demand"]
         - key: karpenter.k8s.aws/instance-category
           operator: In
-          values: ["t"]
+          values: ["c", "m", "r"]
         - key: karpenter.k8s.aws/instance-generation
           operator: Gt
-          values: ["2"]
+          values: ["5"]
+      expireAfter: 720h
+      terminationGracePeriod: 1h
   limits:
-    cpu: 10
+    cpu: "16"
   disruption:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 30s
     budgets:
-      - nodes: "10%"
+      - nodes: "1"

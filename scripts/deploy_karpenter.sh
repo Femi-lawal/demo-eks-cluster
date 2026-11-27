@@ -1,99 +1,61 @@
-#!/bin/bash
-set -euxo pipefail
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/karpenter-env.sh"
 
-# Retrieve Terraform outputs
-REGION=$(terraform output -raw aws_region)
-CLUSTER_NAME=$(terraform output -raw cluster_name)
-KARPENTER_ROLE_ARN=$(terraform output -raw karpenter_controller_role_arn)
-CLUSTER_ENDPOINT=$(terraform output -raw cluster_endpoint)
-NODE_INSTANCE_PROFILE_NAME=$(terraform output -raw node_instance_profile_name)
+KARPENTER_VERSION=$(terraform output -raw karpenter_version)
+CONTROLLER_ROLE_ARN=$(terraform output -raw karpenter_controller_role_arn)
+NODE_ROLE_NAME=$(terraform output -raw karpenter_node_role_name)
+QUEUE_NAME=$(terraform output -raw karpenter_interruption_queue_name)
+AMI_ALIAS=$(terraform output -raw karpenter_ami_alias)
 
-# NOTE: In Karpenter v1.7.0+, EC2NodeClass uses the IAM role name directly
-# The role field expects the IAM role name, not the instance profile ARN
-
-# Update kubeconfig
-aws eks update-kubeconfig --region $REGION --name $CLUSTER_NAME
-
-# Create the karpenter namespace
-kubectl create namespace karpenter || true
-
-# Create the service account for Karpenter
-cat <<EOF | kubectl apply -f -
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: karpenter
-  namespace: karpenter
-  annotations:
-    eks.amazonaws.com/role-arn: $KARPENTER_ROLE_ARN
-EOF
-
-# Install Karpenter using Helm with OCI registry
-export KARPENTER_VERSION="1.7.0"
-
-# Logout and login to ECR public registry to ensure fresh authentication
-aws ecr-public get-login-password --region us-east-1 | helm registry login --username AWS --password-stdin public.ecr.aws || true
+helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd \
+  --version "$KARPENTER_VERSION" --namespace karpenter --create-namespace --wait
+kubectl wait --for=condition=Established --timeout=120s \
+  crd/ec2nodeclasses.karpenter.k8s.aws crd/nodepools.karpenter.sh crd/nodeclaims.karpenter.sh
 
 helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
-  --namespace karpenter \
-  --create-namespace \
-  --version ${KARPENTER_VERSION} \
-  --set serviceAccount.create=false \
-  --set serviceAccount.name=karpenter \
-  --set settings.clusterName=${CLUSTER_NAME} \
-  --set settings.clusterEndpoint=${CLUSTER_ENDPOINT} \
-  --set controller.resources.requests.cpu=500m \
-  --set controller.resources.requests.memory=512Mi \
-  --set controller.resources.limits.cpu=1 \
-  --set controller.resources.limits.memory=1Gi \
-  --set replicas=1 \
-  --wait
+  --version "$KARPENTER_VERSION" --namespace karpenter --skip-crds --wait --timeout 5m \
+  --values - <<EOF
+replicas: 2
+nodeSelector:
+  workload-tier: system
+serviceAccount:
+  create: true
+  name: karpenter
+  annotations:
+    eks.amazonaws.com/role-arn: "$CONTROLLER_ROLE_ARN"
+settings:
+  clusterName: "$CLUSTER_NAME"
+  eksControlPlane: true
+  interruptionQueue: "$QUEUE_NAME"
+controller:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+EOF
+kubectl rollout status deployment/karpenter -n karpenter --timeout=300s
 
-# Wait for Karpenter to be ready
-kubectl wait --for=condition=available --timeout=300s deployment/karpenter -n karpenter || true
-
-# Wait additional time for webhook endpoints to be fully ready
-echo "Waiting 30 seconds for Karpenter webhook endpoints to be ready..."
-sleep 30
-
-# Get AWS Account ID for EC2NodeClass
-AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-NODE_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/$(echo ${NODE_INSTANCE_PROFILE_NAME})"
-
-# Create EC2NodeClass (v1 API) - replaces AWSNodeTemplate
-cat <<EOF | kubectl apply -f -
+kubectl apply -f - <<EOF
 apiVersion: karpenter.k8s.aws/v1
 kind: EC2NodeClass
 metadata:
   name: karpenter-default
 spec:
-  amiFamily: AL2
+  role: "$NODE_ROLE_NAME"
   amiSelectorTerms:
-    - alias: al2@latest
-  role: "${NODE_INSTANCE_PROFILE_NAME}"  # In v1, we specify the IAM role name
+    - alias: "$AMI_ALIAS"
   subnetSelectorTerms:
     - tags:
-        karpenter.sh/discovery: ${CLUSTER_NAME}
+        karpenter.sh/discovery: "$CLUSTER_NAME"
   securityGroupSelectorTerms:
     - tags:
-        karpenter.sh/discovery: ${CLUSTER_NAME}
-  tags:
-    karpenter.sh/discovery: ${CLUSTER_NAME}
+        karpenter.sh/discovery: "$CLUSTER_NAME"
 EOF
+kubectl wait --for=condition=Ready ec2nodeclass/karpenter-default --timeout=300s
 
-# Create NodePool
 kubectl apply -f kubernetes/karpenter/nodepool.yaml
-
-# Deploy test deployment (starts at 0 replicas)
+kubectl wait --for=condition=Ready nodepool/karpenter-general-purpose --timeout=300s
 kubectl apply -f kubernetes/karpenter/test-deployment.yaml
 
-echo "Karpenter installation completed successfully!"
-echo ""
-echo "To verify Karpenter is running:"
-echo "kubectl get pods -n karpenter"
-echo ""
-echo "To view Karpenter logs:"
-echo "kubectl logs -f -n karpenter -l app.kubernetes.io/name=karpenter"
-echo ""
-echo "To test autoscaling, run:"
-echo "./scripts/test_karpenter.sh"
+echo "Karpenter, its NodeClass, and its NodePool are ready. Run bash scripts/test_karpenter.sh to test scale-up."

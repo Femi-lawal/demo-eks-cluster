@@ -3,12 +3,6 @@ data "aws_partition" "current" {}
 # Fetch current AWS account details
 data "aws_caller_identity" "current" {}
 
-provider "kubernetes" {
-  host                   = aws_eks_cluster.main.endpoint
-  cluster_ca_certificate = base64decode(aws_eks_cluster.main.certificate_authority[0].data)
-  token                  = data.aws_eks_cluster_auth.main.token
-}
-
 ############################################################################################################
 ### EKS CLUSTER
 ############################################################################################################
@@ -19,9 +13,10 @@ resource "aws_eks_cluster" "main" {
   version                   = var.eks_cluster_version
 
   vpc_config {
-    subnet_ids             = concat(var.private_subnets, var.public_subnets)
-    security_group_ids     = [aws_security_group.eks_cluster_sg.id]
-    endpoint_public_access = true
+    subnet_ids              = concat(var.private_subnets, var.public_subnets)
+    security_group_ids      = [aws_security_group.eks_cluster_sg.id]
+    endpoint_private_access = true
+    endpoint_public_access  = true
 
   }
 
@@ -33,17 +28,13 @@ resource "aws_eks_cluster" "main" {
   }
 
   access_config {
-    authentication_mode                         = "API_AND_CONFIG_MAP"
+    authentication_mode                         = "API"
     bootstrap_cluster_creator_admin_permissions = true
   }
 
   depends_on = [
     aws_iam_role_policy_attachment.eks_cluster_policy,
   ]
-}
-
-data "aws_eks_cluster_auth" "main" {
-  name = var.cluster_name
 }
 
 ############################################################################################################
@@ -145,6 +136,7 @@ resource "aws_eks_node_group" "main" {
   node_group_name = each.value.name
   node_role_arn   = aws_iam_role.node_role.arn
   subnet_ids      = var.private_subnets
+  labels          = each.value.labels
 
   scaling_config {
     desired_size = each.value.desired_size
@@ -154,13 +146,20 @@ resource "aws_eks_node_group" "main" {
 
   launch_template {
     id      = aws_launch_template.eks_node_group.id
-    version = "$Latest"
+    version = aws_launch_template.eks_node_group.latest_version
   }
 
   instance_types       = each.value.instance_types
   ami_type             = var.default_ami_type
   capacity_type        = var.default_capacity_type
   force_update_version = true
+
+  depends_on = [
+    aws_iam_role_policy_attachment.eks_worker_node_policy,
+    aws_iam_role_policy_attachment.eks_cni_policy,
+    aws_iam_role_policy_attachment.eks_registry_policy,
+    aws_security_group_rule.worker_node_egress_internet,
+  ]
 }
 
 ############################################################################################################
@@ -198,13 +197,10 @@ resource "aws_launch_template" "eks_node_group" {
     }
   }
 
-  tags = merge(
-    {
-      "Name"                                      = "${var.cluster_name}-eks-node-group"
-      "kubernetes.io/cluster/${var.cluster_name}" = "owned"
-    },
-    var.additional_launch_template_tags
-  )
+  tags = {
+    "Name"                                      = "${var.cluster_name}-eks-node-group"
+    "kubernetes.io/cluster/${var.cluster_name}" = "owned"
+  }
 
   lifecycle {
     create_before_destroy = true
@@ -274,11 +270,6 @@ resource "aws_iam_role_policy_attachment" "eks_vpc_resource_controller_policy" {
 }
 
 # # Managed Node Group role
-resource "aws_iam_instance_profile" "eks_node" {
-  name = "${var.cluster_name}-node-role"
-  role = aws_iam_role.node_role.name
-}
-
 resource "aws_iam_role" "node_role" {
   name               = "${var.cluster_name}-node-role"
   assume_role_policy = data.aws_iam_policy_document.assume_role_policy.json
@@ -407,7 +398,7 @@ resource "aws_security_group" "eks_nodes_sg" {
       Name                                        = "${var.cluster_name}-eks-nodes-sg"
       "kubernetes.io/cluster/${var.cluster_name}" = "owned"
     },
-    var.additional_launch_template_tags
+    var.node_security_group_tags
   )
 }
 
@@ -524,38 +515,20 @@ resource "aws_iam_role_policy_attachment" "eks_admin_role_policy_attach" {
   policy_arn = aws_iam_policy.eks_admin_policy.arn
 }
 
-# Update the aws-auth ConfigMap to include the IAM group
-resource "kubernetes_config_map" "aws_auth" {
-  metadata {
-    name      = "aws-auth"
-    namespace = "kube-system"
-  }
+# EKS handles node group access separately in API mode.
+resource "aws_eks_access_entry" "admins" {
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = aws_iam_role.eks_admins_role.arn
+}
 
-  data = {
-    mapRoles = yamlencode(concat(
-      [
-        {
-          rolearn  = aws_iam_role.eks_admins_role.arn
-          username = aws_iam_role.eks_admins_role.name
-          groups   = ["system:masters"]
-        },
-        {
-          rolearn  = aws_iam_role.node_role.arn
-          username = "system:node:{{EC2PrivateDNSName}}"
-          groups   = ["system:bootstrappers", "system:nodes"]
-        }
-      ],
-      var.additional_role_mappings
-    ))
-    mapUsers = yamlencode([
-      {
-        userarn  = data.aws_caller_identity.current.arn
-        username = split("/", data.aws_caller_identity.current.arn)[1]
-        groups   = ["system:masters"]
-      }
-    ])
-  }
+resource "aws_eks_access_policy_association" "admins" {
+  cluster_name  = aws_eks_access_entry.admins.cluster_name
+  principal_arn = aws_eks_access_entry.admins.principal_arn
+  policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
 
+  access_scope {
+    type = "cluster"
+  }
 }
 
 
