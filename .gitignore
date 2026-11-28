@@ -48,3 +48,6 @@ output
 __pycache__
 
 .DS_Store
+
+# Private, run-local Karpenter evidence and kubeconfig
+/.balanced-lab/

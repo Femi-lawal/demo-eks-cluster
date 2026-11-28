@@ -1,0 +1,40 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: balanced-lab
+spec:
+  template:
+    metadata:
+      labels:
+        lab: karpenter-balanced
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: karpenter-default
+      expireAfter: Never
+      terminationGracePeriod: 5m
+      taints:
+        - key: lab
+          value: karpenter-balanced
+          effect: NoSchedule
+      requirements:
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: [c6a.2xlarge, c6i.xlarge]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [on-demand]
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+        - key: kubernetes.io/os
+          operator: In
+          values: [linux]
+  limits:
+    cpu: "12"
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 45s
+    budgets:
+      - nodes: "1"

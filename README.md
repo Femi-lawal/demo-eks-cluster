@@ -9,6 +9,10 @@ This branch accompanies the [Karpenter walkthrough on DEV](https://dev.to/aws-bu
 
 Terraform defaults to `eu-west-1` and `demo-cluster`. Set `region` and `cluster_name` in `terraform.tfvars` to override them. Use the same AWS account for Terraform and AWS CLI. You need Terraform 1.5.1+, AWS CLI v2, Bash (Git Bash on Windows), an OCI-capable Helm, and kubectl compatible with EKS 1.36.
 
+## Balanced consolidation follow-up
+
+This branch adds a two-policy experiment without changing the original empty-node demo. Start with the [article walkthrough](docs/karpenter-balanced-devto.md). The [capture plan](docs/karpenter-balanced-capture-plan.md) marks the console checks to make before changing state.
+
 ## Run the lab
 
 ```bash

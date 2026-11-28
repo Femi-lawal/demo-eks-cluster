@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --controller-only ) ]]; then
+  echo "Usage: bash scripts/deploy_karpenter.sh [--controller-only]" >&2
+  exit 2
+fi
+log_level=${KARPENTER_LOG_LEVEL:-info}
+case "$log_level" in
+  debug|info) ;;
+  *) echo "KARPENTER_LOG_LEVEL must be debug or info." >&2; exit 2 ;;
+esac
 source "$(dirname -- "${BASH_SOURCE[0]}")/karpenter-env.sh"
 
 KARPENTER_VERSION=$(terraform output -raw karpenter_version)
@@ -17,6 +26,7 @@ helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
   --version "$KARPENTER_VERSION" --namespace karpenter --skip-crds --wait --timeout 5m \
   --values - <<EOF
 replicas: 2
+logLevel: "$log_level"
 nodeSelector:
   workload-tier: system
 serviceAccount:
@@ -53,6 +63,11 @@ spec:
         karpenter.sh/discovery: "$CLUSTER_NAME"
 EOF
 kubectl wait --for=condition=Ready ec2nodeclass/karpenter-default --timeout=300s
+
+if [[ ${1:-} == --controller-only ]]; then
+  echo "Karpenter and the NodeClass are ready. No application NodePool or workloads were applied."
+  exit 0
+fi
 
 kubectl apply -f kubernetes/karpenter/nodepool.yaml
 kubectl wait --for=condition=Ready nodepool/karpenter-general-purpose --timeout=300s
