@@ -1,6 +1,6 @@
 # Paste the Karpenter article into DEV
 
-Use the first heading of [the draft](karpenter-balanced-devto.md) as the DEV title. Paste the rest into the Markdown body of an unpublished DEV draft. Use the EKS series and AWS Community Builders organization if desired. Link the lab branch in the article once it has been pushed to GitHub.
+Use the first heading of [the draft](karpenter-balanced-devto.md) as the DEV title. Paste the rest into the Markdown body of an unpublished DEV draft. Use the EKS series and AWS Community Builders organization if desired. The companion repo link in Step 1 points to the lab branch, which includes `evidence/karpenter-balanced.json` and `scripts/check-balanced-evidence.py` for the evidence-only check.
 
 Upload just the images below from the redacted local Console pack. Replace the entire matching HTML comment with DEV's image Markdown, keeping the explanatory paragraph that accompanies it. Use the suggested alt text. Other screenshots in the pack are backups or optional detail and aren't additional upload requirements.
 

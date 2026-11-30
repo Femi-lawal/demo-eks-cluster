@@ -1,0 +1,56 @@
+{
+  "source": "Before and after snapshots of the two trials plus the Balanced controller score. Aliases preserve identity within each trial. No raw identifiers or logs are included.",
+  "region": "eu-west-1",
+  "trials": [
+    {
+      "policy": "WhenEmptyOrUnderutilized",
+      "before": {
+        "nodeclaim": "claim-a1",
+        "instance_type": "c6a.2xlarge",
+        "steady_pods": [
+          "pod-a1",
+          "pod-a2",
+          "pod-a3"
+        ]
+      },
+      "after": {
+        "nodeclaim": "claim-a2",
+        "instance_type": "c6i.xlarge",
+        "steady_pods": [
+          "pod-a4",
+          "pod-a5",
+          "pod-a6"
+        ]
+      }
+    },
+    {
+      "policy": "Balanced",
+      "before": {
+        "nodeclaim": "claim-b1",
+        "instance_type": "c6a.2xlarge",
+        "steady_pods": [
+          "pod-b1",
+          "pod-b2",
+          "pod-b3"
+        ]
+      },
+      "after": {
+        "nodeclaim": "claim-b1",
+        "instance_type": "c6a.2xlarge",
+        "steady_pods": [
+          "pod-b1",
+          "pod-b2",
+          "pod-b3"
+        ]
+      }
+    }
+  ],
+  "balanced_decision": {
+    "decision": "replace",
+    "savings_fraction": 0.4444444444444444,
+    "disruption_fraction": 1,
+    "score": 0.4444444444444444,
+    "threshold": 0.5,
+    "approved": false
+  }
+}

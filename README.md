@@ -13,6 +13,14 @@ Terraform defaults to `eu-west-1` and `demo-cluster`. Set `region` and `cluster_
 
 This branch adds a two-policy experiment without changing the original empty-node demo. Start with the [article walkthrough](docs/karpenter-balanced-devto.md). The [capture plan](docs/karpenter-balanced-capture-plan.md) marks the console checks to make before changing state.
 
+To check the recorded result without AWS, use Python 3 from this checkout:
+
+~~~bash
+python3 scripts/check-balanced-evidence.py
+~~~
+
+The script reads the [redacted trial evidence](evidence/karpenter-balanced.json) and compares the NodeClaim and Pod aliases with the recorded Balanced decision.
+
 ## Run the lab
 
 ```bash
