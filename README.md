@@ -11,7 +11,7 @@ Terraform defaults to `eu-west-1` and `demo-cluster`. Set `region` and `cluster_
 
 ## Balanced consolidation follow-up
 
-This branch adds a two-policy experiment without changing the original empty-node demo. Start with the [article walkthrough](docs/karpenter-balanced-devto.md). The [capture plan](docs/karpenter-balanced-capture-plan.md) marks the console checks to make before changing state.
+This branch adds a two-policy experiment without changing the original empty-node demo. After deploying Karpenter, use [the lab helper](scripts/balanced-lab.sh) to set up the comparison pool and run `WhenEmptyOrUnderutilized` and `Balanced`.
 
 To check the recorded result without AWS, use Python 3 from this checkout:
 
